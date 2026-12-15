@@ -25,7 +25,7 @@ def load_dataframe(
     buffer = io.BytesIO(raw_bytes)
 
     if lower_name.endswith(".csv"):
-        df = pd.read_csv(buffer)
+        df = pd.read_csv(buffer, sep=None, engine="python")
     elif lower_name.endswith(".xlsx"):
         target_sheet = sheet_name if sheet_name is not None else 0
         df = pd.read_excel(buffer, sheet_name=target_sheet, engine="openpyxl")
