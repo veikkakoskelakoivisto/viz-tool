@@ -15,10 +15,15 @@ PLOTLY_THEMES = (
     "seaborn",
     "simple_white",
 )
+LEGEND_POSITIONS = (
+    "Top (Horizontal)",
+    "Bottom (Horizontal)",
+    "Right",
+    "Inside Top-Left",
+    "Hidden",
+)
 
-PRIMARY_COLOR = "#1f77b4"
 SECONDARY_COLOR = "#ff7f0e"
-TRENDLINE_COLOR = "#d62728"
 
 
 @dataclass
@@ -38,12 +43,65 @@ class PlotConfig:
     show_r2: bool = False
     show_equation: bool = False
     theme: str = "plotly_white"
+    legend_position: str = "Top (Horizontal)"
+    primary_color: str = "#3b82f6"
+    trendline_color: str = "#ef4444"
+    marker_size: int = 8
+    log_x: bool = False
+    log_y: bool = False
+
+
+def _apply_legend_and_axes(
+    fig: go.Figure,
+    config: PlotConfig,
+    is_subplot: bool = False,
+) -> None:
+    """Apply legend positioning and optional logarithmic axis scaling."""
+    legend_map = {
+        "Top (Horizontal)": {
+            "showlegend": True,
+            "legend": {"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "left", "x": 0},
+        },
+        "Bottom (Horizontal)": {
+            "showlegend": True,
+            "legend": {"orientation": "h", "yanchor": "top", "y": -0.2, "xanchor": "left", "x": 0},
+        },
+        "Right": {
+            "showlegend": True,
+            "legend": {"orientation": "v", "yanchor": "top", "y": 1, "xanchor": "left", "x": 1.02},
+        },
+        "Inside Top-Left": {
+            "showlegend": True,
+            "legend": {
+                "x": 0.02,
+                "y": 0.98,
+                "xanchor": "left",
+                "yanchor": "top",
+                "bgcolor": "rgba(0,0,0,0.4)",
+            },
+        },
+        "Hidden": {
+            "showlegend": False,
+        },
+    }
+
+    legend_kwargs = legend_map.get(config.legend_position, legend_map["Top (Horizontal)"])
+    fig.update_layout(**legend_kwargs)
+
+    if config.log_x:
+        fig.update_xaxes(type="log")
+    if config.log_y:
+        if is_subplot:
+            fig.update_yaxes(type="log", secondary_y=False)
+        else:
+            fig.update_yaxes(type="log")
 
 
 def _add_scatter_trendline(
     fig: go.Figure,
     x_series: pd.Series,
     y_series: pd.Series,
+    trendline_color: str,
     show_r2: bool = False,
     show_equation: bool = False,
 ) -> None:
@@ -85,7 +143,7 @@ def _add_scatter_trendline(
             y=y_line,
             mode="lines",
             name=trace_name,
-            line={"color": TRENDLINE_COLOR, "width": 2, "dash": "dash"},
+            line={"color": trendline_color, "width": 2, "dash": "dash"},
         )
     )
 
@@ -104,7 +162,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                     x=series,
                     nbinsx=config.bins,
                     name=config.x_col,
-                    marker={"color": PRIMARY_COLOR, "line": {"color": "white", "width": 1}},
+                    marker={"color": config.primary_color, "line": {"color": "white", "width": 1}},
                 )
             ]
         )
@@ -114,6 +172,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
             yaxis_title=config.y_label,
             template=config.theme,
         )
+        _apply_legend_and_axes(fig, config, is_subplot=False)
         return fig
 
     if config.y_col is None:
@@ -147,6 +206,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
 
     x_vals = plot_df[config.x_col]
     y_vals = plot_df[config.y_col]
+    line_width = max(1, config.marker_size // 2)
 
     if config.chart_type in ("Line", "Bar"):
         fig = make_subplots(specs=[[{"secondary_y": True}]])
@@ -161,6 +221,8 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                             y=grp[config.y_col],
                             mode="lines+markers",
                             name=str(group_name),
+                            line={"width": line_width},
+                            marker={"size": config.marker_size},
                         ),
                         secondary_y=False,
                     )
@@ -182,7 +244,8 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                     y=y_vals,
                     mode="lines+markers",
                     name=str(config.y_col),
-                    line={"color": PRIMARY_COLOR, "width": 2},
+                    line={"color": config.primary_color, "width": line_width},
+                    marker={"color": config.primary_color, "size": config.marker_size},
                 ),
                 secondary_y=False,
             )
@@ -194,7 +257,8 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                         y=y2_df[config.y2_col],
                         mode="lines+markers",
                         name=str(config.y2_col),
-                        line={"color": SECONDARY_COLOR, "width": 2},
+                        line={"color": SECONDARY_COLOR, "width": line_width},
+                        marker={"color": SECONDARY_COLOR, "size": config.marker_size},
                     ),
                     secondary_y=True,
                 )
@@ -204,7 +268,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                     x=x_vals.astype(str),
                     y=y_vals,
                     name=str(config.y_col),
-                    marker_color=PRIMARY_COLOR,
+                    marker_color=config.primary_color,
                     offsetgroup=0,
                 ),
                 secondary_y=False,
@@ -231,8 +295,8 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
             title=config.title,
             xaxis_title=config.x_label,
             template=config.theme,
-            legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "right", "x": 1},
         )
+        _apply_legend_and_axes(fig, config, is_subplot=True)
     elif config.chart_type == "Scatter":
         fig = go.Figure()
         if use_color_grouping and config.color_col is not None:
@@ -244,7 +308,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                         y=grp[config.y_col],
                         mode="markers",
                         name=str(group_name),
-                        marker={"opacity": 0.8},
+                        marker={"size": config.marker_size, "opacity": 0.8},
                     )
                 )
         else:
@@ -254,7 +318,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                     y=y_vals,
                     mode="markers",
                     name=str(config.y_col),
-                    marker={"color": PRIMARY_COLOR, "opacity": 0.8},
+                    marker={"color": config.primary_color, "size": config.marker_size, "opacity": 0.8},
                 )
             )
 
@@ -263,6 +327,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
                 fig,
                 x_vals,
                 y_vals,
+                trendline_color=config.trendline_color,
                 show_r2=config.show_r2,
                 show_equation=config.show_equation,
             )
@@ -273,6 +338,7 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
             yaxis_title=config.y_label,
             template=config.theme,
         )
+        _apply_legend_and_axes(fig, config, is_subplot=False)
     else:
         raise ValueError(f"Unsupported chart type: {config.chart_type}")
 
@@ -284,6 +350,10 @@ def build_figure(df: pd.DataFrame, config: PlotConfig) -> go.Figure:
     return fig
 
 
-def figure_to_png_bytes(fig: go.Figure) -> bytes:
-    """Serialize a Plotly Figure to PNG bytes."""
-    return fig.to_image(format="png")
+def figure_to_png_bytes(
+    fig: go.Figure,
+    width: int = 1200,
+    height: int = 675,
+) -> bytes:
+    """Serialize a Plotly Figure to high-resolution PNG bytes."""
+    return fig.to_image(format="png", width=width, height=height, scale=2)

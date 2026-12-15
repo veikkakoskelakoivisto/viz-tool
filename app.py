@@ -9,11 +9,18 @@ from core.data_loader import (
 )
 from core.plot_engine import (
     CHART_TYPES,
+    LEGEND_POSITIONS,
     PLOTLY_THEMES,
     PlotConfig,
     build_figure,
     figure_to_png_bytes,
 )
+
+EXPORT_SIZE_PRESETS = {
+    "16:9 Widescreen (1200×675)": (1200, 675),
+    "4:3 Standard (1000×750)": (1000, 750),
+    "1:1 Square (900×900)": (900, 900),
+}
 
 
 def main() -> None:
@@ -66,6 +73,7 @@ def main() -> None:
     st.sidebar.header("Chart Settings")
     chart_type = st.sidebar.selectbox("Chart Type", CHART_TYPES)
     theme = st.sidebar.selectbox("Theme", PLOTLY_THEMES, index=0)
+    legend_position = st.sidebar.selectbox("Legend Position", LEGEND_POSITIONS, index=0)
     x_col = st.sidebar.selectbox("X Column", all_columns, index=0)
 
     y_col: Optional[str] = None
@@ -75,9 +83,13 @@ def main() -> None:
     show_r2 = False
     show_equation = False
     bins = 20
+    primary_color = "#3b82f6"
+    trendline_color = "#ef4444"
+    marker_size = 8
 
     if chart_type == "Histogram":
         bins = st.sidebar.slider("Bins", min_value=5, max_value=100, value=20)
+        primary_color = st.sidebar.color_picker("Data Color", value=primary_color)
         default_title = f"Distribution of {x_col}"
         default_y_label = "Frequency"
     else:
@@ -93,6 +105,9 @@ def main() -> None:
         selected_color = st.sidebar.selectbox("Color / Group By (Optional)", color_options, index=0)
         color_col = None if selected_color == "None" else selected_color
 
+        if color_col is None:
+            primary_color = st.sidebar.color_picker("Data Color", value=primary_color)
+
         if chart_type in ("Line", "Bar") and color_col is None:
             secondary_options = ["None"] + [col for col in numeric_columns if col != y_col]
             selected_y2 = st.sidebar.selectbox("Secondary Y-Axis (Optional)", secondary_options, index=0)
@@ -102,9 +117,17 @@ def main() -> None:
             if show_trendline:
                 show_r2 = st.sidebar.checkbox("Show R²", value=False)
                 show_equation = st.sidebar.checkbox("Show Equation", value=False)
+                trendline_color = st.sidebar.color_picker("Trendline Color", value=trendline_color)
+
+        if chart_type in ("Line", "Scatter"):
+            marker_size = st.sidebar.slider("Point Size / Line Width", min_value=2, max_value=20, value=8)
 
         default_title = f"{chart_type} Chart: {y_col} vs {x_col}"
         default_y_label = str(y_col)
+
+    st.sidebar.subheader("Axes & Scale")
+    log_x = st.sidebar.checkbox("Log X-Axis", value=False)
+    log_y = st.sidebar.checkbox("Log Y-Axis", value=False)
 
     st.sidebar.subheader("Labels")
     chart_title = st.sidebar.text_input("Chart Title", value=default_title)
@@ -125,16 +148,29 @@ def main() -> None:
         show_r2=show_r2,
         show_equation=show_equation,
         theme=theme,
+        legend_position=legend_position,
+        primary_color=primary_color,
+        trendline_color=trendline_color,
+        marker_size=marker_size,
+        log_x=log_x,
+        log_y=log_y,
     )
 
     try:
         fig = build_figure(df, config)
-        png_bytes = figure_to_png_bytes(fig)
-        html_bytes = fig.to_html(include_plotlyjs="cdn").encode("utf-8")
         st.plotly_chart(fig, use_container_width=True, theme=None)
     except ValueError as exc:
         st.error(str(exc))
         return
+
+    export_preset = st.selectbox(
+        "Export Size",
+        list(EXPORT_SIZE_PRESETS.keys()),
+        index=0,
+    )
+    export_width, export_height = EXPORT_SIZE_PRESETS[export_preset]
+    png_bytes = figure_to_png_bytes(fig, width=export_width, height=export_height)
+    html_bytes = fig.to_html(include_plotlyjs="cdn").encode("utf-8")
 
     col_png, col_html = st.columns(2)
     with col_png:
